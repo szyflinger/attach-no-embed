@@ -25,6 +25,64 @@ module.exports = class AttachNoEmbed extends Plugin {
         this.handle(evt, files, editor, info, false);
       })
     );
+
+    // "Inserir anexo" (comando/barra do celular) não passa por paste/drop:
+    // o Obsidian cria o arquivo e depois insere ![[...]]. Capturamos a criação
+    // e removemos o "!" do embed recém-inserido.
+    this.pending = [];
+    this.app.workspace.onLayoutReady(() => {
+      this.registerEvent(
+        this.app.vault.on("create", (file) => {
+          if (!file.extension || file.extension === "md") return;
+          if (!this.settings.includeImages && this.isImage(file.name)) return;
+          const now = Date.now();
+          this.pending = this.pending.filter((p) => p.until > now);
+          this.pending.push({ file, until: now + 8000 });
+          // Rede de segurança caso o editor-change chegue antes/depois.
+          [150, 600, 1500].forEach((ms) =>
+            window.setTimeout(() => this.fixCursorArea(), ms)
+          );
+        })
+      );
+      this.registerEvent(
+        this.app.workspace.on("editor-change", () => this.fixCursorArea())
+      );
+    });
+  }
+
+  fixCursorArea() {
+    const now = Date.now();
+    this.pending = this.pending.filter((p) => p.until > now);
+    if (!this.pending.length) return;
+    const view = this.app.workspace.getActiveViewOfType(require("obsidian").MarkdownView);
+    const editor = view && view.editor;
+    if (!editor) return;
+
+    const cur = editor.getCursor();
+    const re = /!(\[\[[^\]]*\]\]|\[[^\]]*\]\([^)]*\))/g;
+    for (let ln = Math.max(0, cur.line - 1); ln <= Math.min(editor.lastLine(), cur.line + 1); ln++) {
+      const text = editor.getLine(ln);
+      let m;
+      const hits = [];
+      while ((m = re.exec(text))) {
+        const body = m[1];
+        const idx = this.pending.findIndex(
+          (p) =>
+            body.includes(p.file.name) ||
+            body.includes(encodeURI(p.file.name)) ||
+            body.includes(p.file.path) ||
+            body.includes(encodeURI(p.file.path))
+        );
+        if (idx >= 0) {
+          hits.push(m.index);
+          this.pending.splice(idx, 1);
+        }
+      }
+      // de trás para frente para não deslocar as posições
+      for (const col of hits.reverse()) {
+        editor.replaceRange("", { line: ln, ch: col }, { line: ln, ch: col + 1 });
+      }
+    }
   }
 
   isImage(name) {
