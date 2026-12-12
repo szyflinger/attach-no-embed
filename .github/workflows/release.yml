@@ -2,7 +2,7 @@ name: Release
 on:
   push:
     branches: [main]
-    paths: [manifest.json, main.js]
+    paths: [manifest.json, main.js, .github/workflows/release.yml]
   workflow_dispatch:
 permissions:
   contents: write
