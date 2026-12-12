@@ -1,6 +1,6 @@
 const { Plugin, PluginSettingTab, Setting, Notice, moment } = require("obsidian");
 
-const DEFAULTS = { includeImages: true };
+const DEFAULTS = { includeImages: true, addAlias: true };
 
 module.exports = class AttachNoEmbed extends Plugin {
   async onload() {
@@ -73,14 +73,22 @@ module.exports = class AttachNoEmbed extends Plugin {
             body.includes(p.file.path) ||
             body.includes(encodeURI(p.file.path))
         );
-        if (idx >= 0) {
-          hits.push(m.index);
-          this.pending.splice(idx, 1);
+        if (idx < 0) continue;
+        const alias = this.settings.addAlias ? this.pending[idx].file.basename : null;
+        let out = body;
+        if (alias) {
+          if (body.startsWith("[[")) {
+            if (!body.includes("|")) out = body.slice(0, -2) + "|" + alias + "]]";
+          } else if (body.startsWith("[]")) {
+            out = "[" + alias + "]" + body.slice(2);
+          }
         }
+        hits.push({ col: m.index, len: m[0].length, out });
+        this.pending.splice(idx, 1);
       }
       // de trás para frente para não deslocar as posições
-      for (const col of hits.reverse()) {
-        editor.replaceRange("", { line: ln, ch: col }, { line: ln, ch: col + 1 });
+      for (const h of hits.reverse()) {
+        editor.replaceRange(h.out, { line: ln, ch: h.col }, { line: ln, ch: h.col + h.len });
       }
     }
   }
@@ -107,7 +115,14 @@ module.exports = class AttachNoEmbed extends Plugin {
         const file = await this.app.vault.createBinary(path, await f.arrayBuffer());
         // generateMarkdownLink respeita suas opções de link (wikilink/markdown, caminho relativo)
         // e nunca adiciona o "!".
-        links.push(this.app.fileManager.generateMarkdownLink(file, sourcePath));
+        links.push(
+          this.app.fileManager.generateMarkdownLink(
+            file,
+            sourcePath,
+            undefined,
+            this.settings.addAlias ? file.basename : undefined
+          )
+        );
       }
       editor.replaceSelection(links.join("\n"));
     } catch (e) {
@@ -128,6 +143,15 @@ class Tab extends PluginSettingTab {
   }
   display() {
     this.containerEl.empty();
+    new Setting(this.containerEl)
+      .setName("Adicionar alias sem extensão")
+      .setDesc("Insere [[foto 2055.pdf|foto 2055]] em vez de [[foto 2055.pdf]].")
+      .addToggle((t) =>
+        t.setValue(this.plugin.settings.addAlias).onChange(async (v) => {
+          this.plugin.settings.addAlias = v;
+          await this.plugin.saveSettings();
+        })
+      );
     new Setting(this.containerEl)
       .setName("Aplicar também a imagens")
       .setDesc("Desligado: imagens continuam sendo coladas como embed (![[...]]).")

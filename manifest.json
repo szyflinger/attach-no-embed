@@ -1,7 +1,7 @@
 {
   "id": "attach-no-embed",
   "name": "Attachments Without Embed",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "minAppVersion": "1.5.0",
   "description": "Ao colar ou arrastar anexos para a nota, insere o link sem o ! (sem embed).",
   "author": "Alan",
